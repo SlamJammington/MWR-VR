@@ -260,13 +260,16 @@ local gunstock_text = korean and {
     open_desc = "개머리판을 어깨에 대고 먼 지점을 조준해 각도 오프셋을 저장합니다. 결과와 현재 값을 이 화면에서 바로 확인할 수 있습니다.",
     instructions = "버튼을 누른 뒤 개머리판을 어깨에 대고, 개머리판을 따라 먼 지점(이 창 옆)을 바라보세요. 카운트다운이 끝나면 앞손·뒷손 컨트롤러 방향을 기준으로 각도가 저장됩니다.",
     calibrate = "5초 뒤 보정",
-    toggle = "개머리판 모드 켜기/끄기",
+    mode_button = "개머리판 모드: %s",
+    front_button = "앞손 그립: %s",
+    hold = "누르고 있기",
+    toggle = "토글",
     reset = "오프셋 초기화",
     ready = "준비됨 · 보정을 시작하세요",
     waiting = "머리와 양손 컨트롤러 추적을 기다리는 중",
     countdown = "%.1f초 뒤 측정 · 개머리판을 따라 먼 곳을 바라보세요",
     armed = "앞손 트리거를 당기면 측정합니다 (%.0f초 남음)",
-    mode = "개머리판 모드: %s  ·  앞손 고정: %s",
+    mode = "개머리판 모드: %s  ·  앞손 그립: %s",
     on = "켜짐",
     off = "꺼짐",
     angles = "각도(도)  피치 %.1f  요 %.1f  롤 %.1f",
@@ -278,13 +281,16 @@ local gunstock_text = korean and {
     open_desc = "Shoulder the stock and sight a distant point to save the angle offsets. Shows the prompts, the result and the current values in game.",
     instructions = "Press Calibrate, shoulder the stock and look along it at a distant point beside this panel. When the countdown ends, the rear controller's angle is saved as the offset.",
     calibrate = "Calibrate in 5 seconds",
-    toggle = "Turn gunstock mode on/off",
+    mode_button = "Gunstock mode: %s",
+    front_button = "Front grip: %s",
+    hold = "Hold",
+    toggle = "Toggle",
     reset = "Reset offsets",
     ready = "Ready · press Calibrate to start",
     waiting = "Waiting for head and controller tracking",
     countdown = "Capturing in %.1f s · look along the stock at a distant point",
     armed = "Pull the FRONT hand trigger to capture (%.0f s left)",
-    mode = "Gunstock mode: %s  ·  Keep front hand attached: %s",
+    mode = "Gunstock mode: %s  ·  Front grip: %s",
     on = "On",
     off = "Off",
     angles = "Angle (degrees)  pitch %.1f  yaw %.1f  roll %.1f",
@@ -384,7 +390,7 @@ LUI.MenuBuilder.registerType("vr_gunstock", function(root)
         gauge:registerAnimationState("fill", bounds(-240, -32, -240 + 480 * progress, -20))
         gauge:animateToState("fill", 0)
         mode:setText(string.format(gunstock_text.mode, s.enabled and gunstock_text.on or gunstock_text.off,
-            s.latch and gunstock_text.on or gunstock_text.off))
+            get("vr_gunstockSupportLatch") == "1" and gunstock_text.toggle or gunstock_text.hold))
         angles:setText(string.format(gunstock_text.angles, s.pitch, s.yaw, s.roll))
         position:setText(string.format(gunstock_text.position, s.right * 100, s.up * 100, s.forward * 100))
         note:setText(s.enabled and "" or gunstock_text.disabled_note)
@@ -395,14 +401,26 @@ LUI.MenuBuilder.registerType("vr_gunstock", function(root)
     menu:AddButton(gunstock_text.calibrate, function()
         Engine.ExecNow("vr_gunstockCalibrate 5")
     end)
-    menu:AddButton(gunstock_text.toggle, function()
-        game:vrsettingset("vr_gunstockMode", get("vr_gunstockMode") == "1" and "0" or "1")
+    -- Each switch names its current value; selecting it flips the value and
+    -- rebuilds the page so the label follows.
+    local function flip(name)
+        game:vrsettingset(name, get(name) == "1" and "0" or "1")
+        LUI.FlowManager.RequestLeaveMenu(menu)
+        LUI.FlowManager.RequestAddMenu(nil, "vr_gunstock")
+    end
+    menu:AddButton(string.format(gunstock_text.mode_button,
+        get("vr_gunstockMode") == "1" and gunstock_text.on or gunstock_text.off), function()
+        flip("vr_gunstockMode")
+    end)
+    menu:AddButton(string.format(gunstock_text.front_button,
+        get("vr_gunstockSupportLatch") == "1" and gunstock_text.toggle or gunstock_text.hold), function()
+        flip("vr_gunstockSupportLatch")
     end)
     menu:AddButton(gunstock_text.reset, function()
         Engine.ExecNow("vr_gunstockReset")
     end)
     -- Keep the buttons below the panel.
-    menu.list:registerAnimationState("gunstock_footer", bounds(-200, 165, 200, 300))
+    menu.list:registerAnimationState("gunstock_footer", bounds(-200, 160, 200, 340))
     menu.list:animateToState("gunstock_footer", 0)
     menu:AddBackButton()
     refresh()

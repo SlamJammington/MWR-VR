@@ -40,22 +40,28 @@ front hand grabbed, while the rear controller alone was already aligned.
 Capture still logs the line's angle (`line_vs_gaze`, `line_vs_aim`) so that
 geometry can be examined, but it no longer affects aim.
 
-## Front-hand latch
+## Front grip: Hold or Toggle
 
-`vr_gunstockSupportLatch` (default on; launcher: Gunstock > Keep front hand
-attached) applies in Hold grip mode. Hold mode releases support as soon as the
-front Grip value falls below its release threshold (0.45 on value-type grips),
-which a hand resting on a stock does constantly. With the latch, the front hand
-of a rear-held two-hand weapon uses toggle semantics: a Grip press takes
-support, letting go of Grip keeps it, and a second press releases it (and is
-consumed, so it cannot also grab something else). The rear hand keeps Hold
-semantics; letting go of the rear hand also releases its latched front hand, so
-holstering and dropping need no separate front press. Physical reload parts
-need a free front hand, so press the front Grip once before reaching for a
-magazine. One-hand weapons, mission equipment and underbarrel module grips are
-unchanged, and Toggle grip mode already behaves this way for both hands.
-In MWR VR the latch adds the stocked front hand to the per-hand toggle mask
-that `vr_weaponGripMode` Toggle uses, so both modes share one grip-edge path.
+`vr_gunstockSupportLatch` (default on = Toggle; launcher: Gunstock > Front grip
+toggles; in game: the **Front grip** switch on the Calibrate gunstock page)
+chooses how the front hand of a rear-held stocked weapon grips, independent of
+`vr_weaponGripMode`, which still governs the rear hand and every other grip.
+
+- **Toggle:** a Grip press takes support, letting go of Grip keeps it, and a
+  second press releases it (and is consumed, so it cannot also grab something
+  else). Hold grip mode would otherwise release support as soon as the Grip
+  value falls below its release threshold (0.45 on value-type grips), which a
+  hand resting on a stock does constantly.
+- **Hold:** support lasts only while Grip is squeezed, even when
+  `vr_weaponGripMode` is Toggle.
+
+In Hold grip mode, letting go of the rear hand also releases its toggled front
+hand, so holstering and dropping need no separate front press. Physical reload
+parts need a free front hand, so press the front Grip once before reaching for
+a magazine. One-hand weapons, mission equipment and underbarrel module grips
+follow the grip mode. MWR VR applies the choice through the per-hand toggle
+mask of its grip-edge gate: stocked front hands are added in Toggle and removed
+in Hold.
 
 ## Calibration
 
@@ -70,7 +76,10 @@ text is needed. Its buttons are:
 - **Calibrate in 5 seconds** runs `vr_gunstockCalibrate 5`. Shoulder the stock
   and look along it at a distant point beside the panel; both controllers tick
   once per second and pulse when the offset is saved.
-- **Turn gunstock mode on/off** flips `vr_gunstockMode`.
+- **Gunstock mode: On/Off** flips `vr_gunstockMode`.
+- **Front grip: Hold/Toggle** flips `vr_gunstockSupportLatch`.
+
+The two switches name their current value and rebuild the page when selected.
 - **Reset offsets** runs `vr_gunstockReset`.
 
 The page uses a countdown only: a trigger pull would also click whatever the

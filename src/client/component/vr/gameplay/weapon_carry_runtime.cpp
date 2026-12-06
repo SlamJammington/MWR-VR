@@ -877,34 +877,43 @@ namespace vr::gameplay::weapons::carry
 			unsigned toggle_mask{};
 			const auto* grip_mode = game::Dvar_FindVar(settings::weapon_grip_mode.name);
 			const bool toggle = grip_mode && grip_mode->current.integer == 1;
-			// Physical gunstock: the front hand of a stocked weapon toggles even in hold mode.
-			const bool latch = !toggle && gunstock::settings().latch_support;
+			// Physical gunstock: the front hand of a stocked weapon follows its own
+			// Hold/Toggle choice (vr_gunstockSupportLatch) in either grip mode; the
+			// rear hand and every other grip follow vr_weaponGripMode.
+			const auto stock = gunstock::settings();
+			const bool front_toggle = stock.enabled && stock.latch_support;
+			const bool front_hold = stock.enabled && !stock.latch_support && toggle;
 			unsigned mechanical_hands{};
-			if (latch)
+			if (front_toggle || front_hold)
 				for (const auto& item : owned.instances())
 					if (item.at == location::held && valid_hand(item.owner.support) &&
 					    underbarrel::current(item.id).owns_support)
 						mechanical_hands |= 1u << unsigned(item.owner.support);
-			unsigned latched_hands{};
-			if (latch)
+			unsigned stocked_fronts{};
+			if (front_toggle || front_hold)
 			{
-				// Only stocked (two-hand aim) weapons latch; a pistol's support hand keeps hold mode.
+				// Only stocked (two-hand aim) weapons; a pistol's support hand keeps the grip mode.
 				const std::lock_guard lock(publication_mutex);
-				latched_hands = latched_support_hands(owned, true, [](const instance& item)
+				stocked_fronts = latched_support_hands(owned, true, [](const instance& item)
 				{
 					const auto* cached = scenes.find(item.id);
 					return cached && cached->authored && cached->authored->aiming == aim_rule::two_hand;
 				}) & ~mechanical_hands;
 			}
+			const unsigned latched_hands = front_toggle ? stocked_fronts : 0u;
+			const unsigned held_fronts = front_hold ? stocked_fronts : 0u;
 			for (unsigned h = 0; h < 2; ++h)
 				if (const auto* gun = owned.in_hand(static_cast<hand>(h)))
 				{
 					current_grips[h] = gun->owner;
-					if ((toggle || (latched_hands & (1u << h))) && !gun->policy.abdominal)
-						toggle_mask |= 1u << h;
+					const unsigned bit = 1u << h;
+					if (((toggle && !(held_fronts & bit)) || (latched_hands & bit)) && !gun->policy.abdominal)
+						toggle_mask |= bit;
 				}
 			auto event = edges.consume(interaction_input, gameplay, now, current_grips, toggle_mask);
-			event.released = released_with_latch(owned, event.released, latched_hands);
+			// In Hold mode, letting go with the rear hand also lets go of a toggled front hand.
+			if (!toggle)
+				event.released = released_with_latch(owned, event.released, latched_hands);
 			journal_edges = event;
 			journal_latched = latched_hands;
 			journal_mechanical = mechanical_hands;
