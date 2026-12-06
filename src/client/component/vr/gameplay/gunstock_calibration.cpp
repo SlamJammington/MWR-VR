@@ -365,10 +365,33 @@ namespace vr::gameplay::weapons::gunstock
 
 	namespace
 	{
+		// The game camera stops while a menu pauses the game, so get_spatial_frame
+		// (which refuses a camera older than 150 ms) fails on the calibration page.
+		// The headset/controller reference keeps updating there: express the head
+		// and both controllers in its yaw-only frame, in metres. The offsets compare
+		// the rear controller with the gaze, so a frame that differs from the game
+		// world only by yaw and origin measures the same angles.
+		bool reference_frame(head_pose_bridge::spatial_frame& output) noexcept
+		{
+			head_pose_bridge::tracking_reference reference{};
+			if (!head_pose_bridge::get_tracking_reference(reference))
+				return false;
+			head_pose_bridge::spatial_frame frame{};
+			frame.reference = reference.origin;
+			frame.world_yaw_axis = {{{1.f, 0.f, 0.f}, {0.f, 1.f, 0.f}, {0.f, 0.f, 1.f}}};
+			frame.head_yaw_axis = frame.world_yaw_axis;
+			frame.units_per_meter = 1.f;
+			frame.generation = reference.generation;
+			frame.head_position = reference.head_position_meters;
+			frame.head_forward = reference.head_axis[0];
+			frame.head_up = reference.head_axis[2];
+			output = frame;
+			return true;
+		}
+
 		// Feeds observe() outside the weapon hand solve: the same visual wrist
 		// rotation and center-eye pose, but without needing a rendered rifle, so the
-		// calibration page can capture while it is open. get_spatial_frame refuses a
-		// head pose older than 150 ms, so a paused camera never yields a capture.
+		// calibration page can capture while it is open (see reference_frame).
 		void watch() noexcept
 		{
 			const auto input = controller_input::latest();
@@ -378,7 +401,7 @@ namespace vr::gameplay::weapons::gunstock
 			std::array<bool, 2> tracked{};
 			const bool fresh = input.focused && input.sequence && now >= input.sampled_at &&
 			                   now - input.sampled_at <= std::chrono::milliseconds(150) &&
-			                   head_pose_bridge::get_spatial_frame(spatial) &&
+			                   (head_pose_bridge::get_spatial_frame(spatial) || reference_frame(spatial)) &&
 			                   spatial.generation == input.reference_generation;
 			if (fresh)
 				for (int h = 0; h < 2; ++h)

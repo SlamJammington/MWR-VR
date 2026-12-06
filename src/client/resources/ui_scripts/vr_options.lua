@@ -298,9 +298,10 @@ local gunstock_text = korean and {
     disabled_note = "Gunstock mode is off; the saved offsets apply once it is on."
 }
 
--- Greedy word wrap by byte count (LUI text does not wrap on its own). Korean
--- syllables are three bytes but about twice as wide as Latin letters.
-local wrap_width = korean and 110 or 72
+-- Greedy word wrap by byte count. LUI text wraps on its own too, but a wrapped
+-- row would land on top of the next line, so every line has to fit its box.
+-- Korean syllables are three bytes but about twice as wide as Latin letters.
+local wrap_width = korean and 72 or 48
 local function wrap(text, width, max_lines)
     local lines, line = {}, ""
     for word in string.gmatch(text or "", "%S+") do
@@ -325,7 +326,8 @@ LUI.MenuBuilder.registerType("vr_gunstock", function(root)
         return {leftAnchor = false, rightAnchor = false, topAnchor = false, bottomAnchor = false,
             left = left, right = right, top = top, bottom = bottom}
     end
-    local panel = LUI.UIElement.new(bounds(-330, -240, 330, 150))
+    -- The page title sits top left down to about y -230; the panel starts below it.
+    local panel = LUI.UIElement.new(bounds(-300, -215, 300, 150))
     menu:addElement(panel)
     local function rectangle(left, top, right, bottom, color)
         local properties = bounds(left, top, right, bottom)
@@ -336,7 +338,7 @@ LUI.MenuBuilder.registerType("vr_gunstock", function(root)
         return image
     end
     local function label(top, size)
-        local properties = bounds(-330, top, 330, top + size + 4)
+        local properties = bounds(-300, top, 300, top + size + 4)
         properties.font = CoD.TextSettings.BodyFont.Font
         properties.fontSize = size
         properties.alignment = LUI.Alignment.Center
@@ -347,7 +349,7 @@ LUI.MenuBuilder.registerType("vr_gunstock", function(root)
     local function lines(top, count, size)
         local result = {}
         for i = 1, count do
-            result[i] = label(top + (i - 1) * (size + 6), size)
+            result[i] = label(top + (i - 1) * (size + 5), size)
         end
         return result
     end
@@ -357,16 +359,16 @@ LUI.MenuBuilder.registerType("vr_gunstock", function(root)
             targets[i]:setText(wrapped[i] or "")
         end
     end
-    show(lines(-232, 3, 18), gunstock_text.instructions, wrap_width)
-    rectangle(-300, -160, 300, -158, {r = 0.4, g = 0.45, b = 0.5})
-    local status = label(-146, 22)
-    local message = lines(-112, 3, 18)
-    rectangle(-240, -32, 240, -20, {r = 0.17, g = 0.2, b = 0.24})
-    local gauge = rectangle(-240, -32, -240, -20, {r = 0.34, g = 0.85, b = 0.65})
-    local mode = label(-4, 18)
-    local angles = label(24, 18)
-    local position = label(52, 18)
-    local note = label(84, 16)
+    show(lines(-215, 4, 16), gunstock_text.instructions, wrap_width)
+    rectangle(-280, -126, 280, -124, {r = 0.4, g = 0.45, b = 0.5})
+    local status = label(-116, 20)
+    local message = lines(-86, 3, 16)
+    rectangle(-240, -18, 240, -8, {r = 0.17, g = 0.2, b = 0.24})
+    local gauge = rectangle(-240, -18, -240, -8, {r = 0.34, g = 0.85, b = 0.65})
+    local mode = label(4, 18)
+    local angles = label(30, 18)
+    local position = label(56, 18)
+    local note = label(86, 16)
 
     local function refresh()
         Engine.ExecNow("vr_gunstock_menu tick")
@@ -387,7 +389,7 @@ LUI.MenuBuilder.registerType("vr_gunstock", function(root)
             status:setText(s.tracking and gunstock_text.ready or gunstock_text.waiting)
         end
         show(message, s.messageAge < 600 and s.message or "", wrap_width)
-        gauge:registerAnimationState("fill", bounds(-240, -32, -240 + 480 * progress, -20))
+        gauge:registerAnimationState("fill", bounds(-240, -18, -240 + 480 * progress, -8))
         gauge:animateToState("fill", 0)
         mode:setText(string.format(gunstock_text.mode, s.enabled and gunstock_text.on or gunstock_text.off,
             get("vr_gunstockSupportLatch") == "1" and gunstock_text.toggle or gunstock_text.hold))
