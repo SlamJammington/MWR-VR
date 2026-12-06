@@ -26,6 +26,7 @@
 #include "campaign_unlock_request.hpp"
 #include "vr/settings.hpp"
 #include "vr/settings_menu.hpp"
+#include "vr/gameplay/gunstock_calibration.hpp"
 #include <utils/flags.hpp>
 
 #include <utils/string.hpp>
@@ -333,6 +334,27 @@ namespace ui_scripting
 			game_type["vrsettingset"] = [](const game&, const script_value& name, const script_value& value)
 			{
 				return vr::settings_menu::set(name.as<std::string>(), value.as<std::string>());
+			};
+			// Gunstock calibration page (vr_options.lua).
+			game_type["vrgunstock"] = [](const game&)
+			{
+				namespace gunstock = vr::gameplay::weapons::gunstock;
+				const auto state = gunstock::ui_snapshot();
+				table result;
+				result["phase"] = std::string(state.current == gunstock::phase::countdown ? "countdown" :
+					state.current == gunstock::phase::armed ? "armed" : "idle");
+				result["remaining"] = state.remaining_seconds;
+				result["countdown"] = state.countdown_seconds;
+				result["tracking"] = state.tracking;
+				result["message"] = state.message;
+				result["messageAge"] = state.message_age_seconds;
+				result["enabled"] = state.enabled;
+				result["latch"] = state.latch_support;
+				result["pitch"] = state.offset[0];result["yaw"] = state.offset[1];result["roll"] = state.offset[2];
+				result["right"] = state.shift[0];result["up"] = state.shift[1];result["forward"] = state.shift[2];
+				result["captures"] = static_cast<int>(state.captures);
+				result["rejections"] = static_cast<int>(state.rejections);
+				return result;
 			};
 
 			game_type["applycampaignunlock"] = [](const game&, const script_value& apply)

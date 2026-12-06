@@ -151,6 +151,21 @@ namespace vr::settings
 	inline constexpr std::array hand_angles_initialized{
 		boolean_setting{"vr_standardHandAnglesInitialized", false},
 		boolean_setting{"vr_handAnglesInitialized", false}};
+	// Physical gunstock: two-hand weapons keep the rear controller's aim plus one offset.
+	inline constexpr boolean_setting gunstock_mode{"vr_gunstockMode", false};
+	// The stocked front hand stays attached after Grip is let go; another press releases it.
+	inline constexpr boolean_setting gunstock_support_latch{"vr_gunstockSupportLatch", true};
+	inline constexpr std::array gunstock_offset{
+	    number_setting{"vr_gunstockPitch", 0.f, -45.f, 45.f, .1f},
+	    number_setting{"vr_gunstockYaw", 0.f, -45.f, 45.f, .1f},
+	    number_setting{"vr_gunstockRoll", 0.f, -45.f, 45.f, .1f}};
+	// Gun translation in meters along its own right/up/forward axes, for a
+	// right-shoulder stock; the left shoulder mirrors right.
+	inline constexpr float max_gunstock_shift = .2f;
+	inline constexpr std::array gunstock_shift{
+	    number_setting{"vr_gunstockOffsetRight", 0.f, -max_gunstock_shift, max_gunstock_shift, .005f},
+	    number_setting{"vr_gunstockOffsetUp", 0.f, -max_gunstock_shift, max_gunstock_shift, .005f},
+	    number_setting{"vr_gunstockOffsetForward", 0.f, -max_gunstock_shift, max_gunstock_shift, .005f}};
 	inline constexpr auto toggles = []
 	{
 		constexpr std::array gameplay{recording_mode,
@@ -178,6 +193,8 @@ namespace vr::settings
 		                              objective_markers,
 		                              half_rate,
 		                              dxvk,
+		                              gunstock_mode,
+		                              gunstock_support_latch,
 		                              boolean_setting{disable_lens_flare, true},
 		                              boolean_setting{camera_bob, false},
 		                              boolean_setting{recoil, true},
@@ -289,5 +306,11 @@ namespace vr::settings
 	                                    hand_roll,
 	                                    stabilization_strengths[0],
 	                                    stabilization_strengths[1],
-	                                    stabilization_strengths[2]};
+	                                    stabilization_strengths[2],
+	                                    gunstock_offset[0],
+	                                    gunstock_offset[1],
+	                                    gunstock_offset[2],
+	                                    gunstock_shift[0],
+	                                    gunstock_shift[1],
+	                                    gunstock_shift[2]};
 }

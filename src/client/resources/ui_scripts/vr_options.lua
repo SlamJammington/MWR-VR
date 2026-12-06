@@ -252,6 +252,171 @@ LUI.MenuBuilder.registerType("vr_height_measure", function(root)
     return menu
 end)
 
+-- Gunstock calibration page. Shows the prompts that used to need the console
+-- or the head-locked panel, the live countdown and the saved offsets.
+local gunstock_text = korean and {
+    title = "개머리판 보정",
+    open = "개머리판 보정 열기",
+    open_desc = "개머리판을 어깨에 대고 먼 지점을 조준해 각도 오프셋을 저장합니다. 결과와 현재 값을 이 화면에서 바로 확인할 수 있습니다.",
+    instructions = "버튼을 누른 뒤 개머리판을 어깨에 대고, 개머리판을 따라 먼 지점(이 창 옆)을 바라보세요. 카운트다운이 끝나면 앞손·뒷손 컨트롤러 방향을 기준으로 각도가 저장됩니다.",
+    calibrate = "5초 뒤 보정",
+    toggle = "개머리판 모드 켜기/끄기",
+    reset = "오프셋 초기화",
+    ready = "준비됨 · 보정을 시작하세요",
+    waiting = "머리와 양손 컨트롤러 추적을 기다리는 중",
+    countdown = "%.1f초 뒤 측정 · 개머리판을 따라 먼 곳을 바라보세요",
+    armed = "앞손 트리거를 당기면 측정합니다 (%.0f초 남음)",
+    mode = "개머리판 모드: %s  ·  앞손 고정: %s",
+    on = "켜짐",
+    off = "꺼짐",
+    angles = "각도(도)  피치 %.1f  요 %.1f  롤 %.1f",
+    position = "위치  오른쪽 %.1f cm  위 %.1f cm  앞 %.1f cm",
+    disabled_note = "개머리판 모드가 꺼져 있으면 저장된 값이 적용되지 않습니다."
+} or {
+    title = "Gunstock calibration",
+    open = "Calibrate gunstock",
+    open_desc = "Shoulder the stock and sight a distant point to save the angle offsets. Shows the prompts, the result and the current values in game.",
+    instructions = "Press Calibrate, shoulder the stock and look along it at a distant point beside this panel. When the countdown ends, the rear controller's angle is saved as the offset.",
+    calibrate = "Calibrate in 5 seconds",
+    toggle = "Turn gunstock mode on/off",
+    reset = "Reset offsets",
+    ready = "Ready · press Calibrate to start",
+    waiting = "Waiting for head and controller tracking",
+    countdown = "Capturing in %.1f s · look along the stock at a distant point",
+    armed = "Pull the FRONT hand trigger to capture (%.0f s left)",
+    mode = "Gunstock mode: %s  ·  Keep front hand attached: %s",
+    on = "On",
+    off = "Off",
+    angles = "Angle (degrees)  pitch %.1f  yaw %.1f  roll %.1f",
+    position = "Position  right %.1f cm  up %.1f cm  forward %.1f cm",
+    disabled_note = "Gunstock mode is off; the saved offsets apply once it is on."
+}
+
+-- Greedy word wrap by byte count (LUI text does not wrap on its own). Korean
+-- syllables are three bytes but about twice as wide as Latin letters.
+local wrap_width = korean and 110 or 72
+local function wrap(text, width, max_lines)
+    local lines, line = {}, ""
+    for word in string.gmatch(text or "", "%S+") do
+        if line ~= "" and #line + 1 + #word > width then
+            table.insert(lines, line)
+            line = ""
+            if #lines >= max_lines then
+                return lines
+            end
+        end
+        line = line == "" and word or (line .. " " .. word)
+    end
+    if line ~= "" and #lines < max_lines then
+        table.insert(lines, line)
+    end
+    return lines
+end
+
+LUI.MenuBuilder.registerType("vr_gunstock", function(root)
+    local menu = LUI.MenuTemplate.new(root, {menu_title = gunstock_text.title, uppercase_title = true})
+    local function bounds(left, top, right, bottom)
+        return {leftAnchor = false, rightAnchor = false, topAnchor = false, bottomAnchor = false,
+            left = left, right = right, top = top, bottom = bottom}
+    end
+    local panel = LUI.UIElement.new(bounds(-330, -240, 330, 150))
+    menu:addElement(panel)
+    local function rectangle(left, top, right, bottom, color)
+        local properties = bounds(left, top, right, bottom)
+        properties.material = RegisterMaterial("white")
+        properties.color = color
+        local image = LUI.UIImage.new(properties)
+        panel:addElement(image)
+        return image
+    end
+    local function label(top, size)
+        local properties = bounds(-330, top, 330, top + size + 4)
+        properties.font = CoD.TextSettings.BodyFont.Font
+        properties.fontSize = size
+        properties.alignment = LUI.Alignment.Center
+        local text = LUI.UIText.new(properties)
+        panel:addElement(text)
+        return text
+    end
+    local function lines(top, count, size)
+        local result = {}
+        for i = 1, count do
+            result[i] = label(top + (i - 1) * (size + 6), size)
+        end
+        return result
+    end
+    local function show(targets, text, width)
+        local wrapped = wrap(text, width, #targets)
+        for i = 1, #targets do
+            targets[i]:setText(wrapped[i] or "")
+        end
+    end
+    show(lines(-232, 3, 18), gunstock_text.instructions, wrap_width)
+    rectangle(-300, -160, 300, -158, {r = 0.4, g = 0.45, b = 0.5})
+    local status = label(-146, 22)
+    local message = lines(-112, 3, 18)
+    rectangle(-240, -32, 240, -20, {r = 0.17, g = 0.2, b = 0.24})
+    local gauge = rectangle(-240, -32, -240, -20, {r = 0.34, g = 0.85, b = 0.65})
+    local mode = label(-4, 18)
+    local angles = label(24, 18)
+    local position = label(52, 18)
+    local note = label(84, 16)
+
+    local function refresh()
+        Engine.ExecNow("vr_gunstock_menu tick")
+        local s = game:vrgunstock()
+        local progress = 0
+        if s.phase == "countdown" then
+            if not s.tracking then
+                status:setText(gunstock_text.waiting)
+            else
+                status:setText(string.format(gunstock_text.countdown, s.remaining))
+            end
+            if s.countdown > 0 then
+                progress = math.max(0, math.min(1, 1 - s.remaining / s.countdown))
+            end
+        elseif s.phase == "armed" then
+            status:setText(s.tracking and string.format(gunstock_text.armed, s.remaining) or gunstock_text.waiting)
+        else
+            status:setText(s.tracking and gunstock_text.ready or gunstock_text.waiting)
+        end
+        show(message, s.messageAge < 600 and s.message or "", wrap_width)
+        gauge:registerAnimationState("fill", bounds(-240, -32, -240 + 480 * progress, -20))
+        gauge:animateToState("fill", 0)
+        mode:setText(string.format(gunstock_text.mode, s.enabled and gunstock_text.on or gunstock_text.off,
+            s.latch and gunstock_text.on or gunstock_text.off))
+        angles:setText(string.format(gunstock_text.angles, s.pitch, s.yaw, s.roll))
+        position:setText(string.format(gunstock_text.position, s.right * 100, s.up * 100, s.forward * 100))
+        note:setText(s.enabled and "" or gunstock_text.disabled_note)
+    end
+    menu:registerEventHandler("vr_gunstock_refresh", refresh)
+    menu:addElement(LUI.UITimer.new(100, "vr_gunstock_refresh"))
+    -- Countdown only: a trigger pull here would also click whatever the ray points at.
+    menu:AddButton(gunstock_text.calibrate, function()
+        Engine.ExecNow("vr_gunstockCalibrate 5")
+    end)
+    menu:AddButton(gunstock_text.toggle, function()
+        game:vrsettingset("vr_gunstockMode", get("vr_gunstockMode") == "1" and "0" or "1")
+    end)
+    menu:AddButton(gunstock_text.reset, function()
+        Engine.ExecNow("vr_gunstockReset")
+    end)
+    -- Keep the buttons below the panel.
+    menu.list:registerAnimationState("gunstock_footer", bounds(-200, 165, 200, 300))
+    menu.list:animateToState("gunstock_footer", 0)
+    menu:AddBackButton()
+    refresh()
+    return menu
+end)
+
+local function add_gunstock(menu)
+    menu:AddButton(gunstock_text.open, function()
+        LUI.FlowManager.RequestAddMenu(nil, "vr_gunstock")
+    end, nil, true, nil, {
+        desc_text = gunstock_text.open_desc
+    })
+end
+
 local function add_measure(menu)
     menu:AddButton(extra.measure, function()
         LUI.FlowManager.RequestAddMenu(nil, "vr_height_measure")
@@ -291,6 +456,8 @@ LUI.MenuBuilder.registerType("vr_options_category", function(root)
             end
             if entry.name == "vr_playerHeight" then
                 add_measure(menu)
+            elseif entry.name == "vr_gunstockMode" then
+                add_gunstock(menu)
             end
         end
     end

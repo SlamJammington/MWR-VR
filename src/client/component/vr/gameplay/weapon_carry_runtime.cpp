@@ -1,6 +1,7 @@
 #include <std_include.hpp>
 #include "../debug_options.hpp"
 #include "../settings.hpp"
+#include "../head_pose_bridge.hpp"
 #include "component/scene_model_record.hpp"
 #include "vehicles/runtime.hpp"
 #include "carry_interaction.hpp"
@@ -35,6 +36,8 @@
 #include "holster_feedback.hpp"
 #include "weapon_carry_motion.hpp"
 #include "support_retention.hpp"
+#include "support_journal.hpp"
+#include <cstdio>
 #include "physical_reload_runtime.hpp"
 #include "reload_item_runtime.hpp"
 #include "cylinder_runtime.hpp"
@@ -149,6 +152,11 @@ namespace vr::gameplay::weapons::carry
 		std::array<edge_record, 32> edge_history{};
 		std::size_t edge_cursor{};
 		unsigned deferred_mask{};
+		// Diagnostic journal state: why the next published support change happened.
+		const char* journal_cause{};
+		grip_edges journal_edges{};
+		unsigned journal_latched{}, journal_mechanical{}, journal_valid_hands{};
+		std::array<std::pair<identity, hand>, inventory::capacity> journal_supports{};
 		hand_motion_history motion_history;
 		const char* reason{"waiting for VR gameplay"};
 		controller_input::clock::time_point overflow_attempt{};
@@ -364,6 +372,16 @@ namespace vr::gameplay::weapons::carry
 			    rotation,
 			    support_basis(v.owner, input.reference_generation).value_or(out.control_rotations[h])));
 			auto position = wrists[h].position;
+			if (valid_hand(v.owner.rear) && out.authored && out.authored->aiming == aim_rule::two_hand)
+				if (const auto stock = gunstock::settings(); stock.enabled)
+				{
+					rotation = gunstock::stocked_rotation(stock, rotation, h == 0);
+					head_pose_bridge::spatial_frame scale_frame;
+					if (head_pose_bridge::get_spatial_frame(scale_frame))
+						position = hands::add(
+						    position,
+						    gunstock::stocked_shift(stock, rotation, h == 0, scale_frame.units_per_meter));
+				}
 			if (v.owner.can_fire() && out.authored && out.authored->forearm)
 			{
 				head_pose_bridge::spatial_frame body;
@@ -394,7 +412,8 @@ namespace vr::gameplay::weapons::carry
 				                          rotation,
 				                          wrists[h].position,
 				                          wrists[1 - h].position,
-				                          hands::sub(out.supports[1 - h].position, local.position));
+				                          hands::sub(out.supports[1 - h].position, local.position),
+				                          out.authored && out.authored->aiming == aim_rule::two_hand ? h : -1);
 			out.gun = {hands::sub(position, hands::rotate(rotation, hands::scale(local.position,out.gun.scale))), rotation, out.gun.scale};
 			out.support_available = true;
 			out.has_moving_control = false;
@@ -452,8 +471,50 @@ namespace vr::gameplay::weapons::carry
 			preferred = {};
 			return {};
 		}
+		void journal_support_changes()
+		{
+			const auto describe = [](const instance* item)
+			{
+				char text[256];
+				const auto module = item ? underbarrel::current(item->id) : underbarrel::presentation{};
+				const auto reload = item ? physical_reload::current(item->id) : physical_reload::presentation{};
+				std::snprintf(text, sizeof(text),
+				              "edges pressed/released/consumed/deferred=%u/%u/%u/%u latched=%u mechanical=%u "
+				              "valid_hands=%u rear=%d at=%d underbarrel owns/grip=%d/%d reload active/magazine_hand=%d/%d",
+				              journal_edges.pressed, journal_edges.released, journal_edges.consumed,
+				              journal_edges.deferred, journal_latched, journal_mechanical, journal_valid_hands,
+				              item ? int(item->owner.rear) : -1, item ? int(item->at) : -1, module.owns_support,
+				              int(module.grip), reload.active, int(reload.ammo.magazine_hand));
+				return std::string(text);
+			};
+			const char* why = journal_cause ? journal_cause : "untracked: selection, equip or reset";
+			for (const auto& seen : journal_supports)
+			{
+				if (!seen.first.weapon || !valid_hand(seen.second))
+					continue;
+				const auto* item = owned.find(seen.first);
+				if (!item || item->at != location::held || item->owner.support != seen.second)
+					support_journal::note("support-lost", seen.first, int(seen.second), why, describe(item));
+			}
+			std::size_t kept{};
+			std::array<std::pair<identity, hand>, inventory::capacity> supports_now{};
+			for (const auto& item : owned.instances())
+			{
+				if (!item.id.weapon || item.at != location::held || !valid_hand(item.owner.support))
+					continue;
+				bool known{};
+				for (const auto& seen : journal_supports)
+					known = known || (seen.first == item.id && seen.second == item.owner.support);
+				if (!known)
+					support_journal::note("support-gained", item.id, int(item.owner.support), "grip", describe(&item));
+				supports_now[kept++] = {item.id, item.owner.support};
+			}
+			journal_supports = supports_now;
+			journal_cause = nullptr;
+		}
 		void publish()
 		{
+			journal_support_changes();
 			const auto owner = projection();
 			if (owner.id())
 				native_ammunition::project(owner.id());
@@ -815,14 +876,41 @@ namespace vr::gameplay::weapons::carry
 			std::array<hold, 2> current_grips{};
 			unsigned toggle_mask{};
 			const auto* grip_mode = game::Dvar_FindVar(settings::weapon_grip_mode.name);
+			const bool toggle = grip_mode && grip_mode->current.integer == 1;
+			// Physical gunstock: the front hand of a stocked weapon toggles even in hold mode.
+			const bool latch = !toggle && gunstock::settings().latch_support;
+			unsigned mechanical_hands{};
+			if (latch)
+				for (const auto& item : owned.instances())
+					if (item.at == location::held && valid_hand(item.owner.support) &&
+					    underbarrel::current(item.id).owns_support)
+						mechanical_hands |= 1u << unsigned(item.owner.support);
+			unsigned latched_hands{};
+			if (latch)
+			{
+				// Only stocked (two-hand aim) weapons latch; a pistol's support hand keeps hold mode.
+				const std::lock_guard lock(publication_mutex);
+				latched_hands = latched_support_hands(owned, true, [](const instance& item)
+				{
+					const auto* cached = scenes.find(item.id);
+					return cached && cached->authored && cached->authored->aiming == aim_rule::two_hand;
+				}) & ~mechanical_hands;
+			}
 			for (unsigned h = 0; h < 2; ++h)
 				if (const auto* gun = owned.in_hand(static_cast<hand>(h)))
 				{
 					current_grips[h] = gun->owner;
-					if (grip_mode && grip_mode->current.integer == 1 && !gun->policy.abdominal)
+					if ((toggle || (latched_hands & (1u << h))) && !gun->policy.abdominal)
 						toggle_mask |= 1u << h;
 				}
-			const auto event = edges.consume(interaction_input, gameplay, now, current_grips, toggle_mask);
+			auto event = edges.consume(interaction_input, gameplay, now, current_grips, toggle_mask);
+			event.released = released_with_latch(owned, event.released, latched_hands);
+			journal_edges = event;
+			journal_latched = latched_hands;
+			journal_mechanical = mechanical_hands;
+			journal_valid_hands = valid_hands;
+			if (event.released)
+				journal_cause = "Grip release event";
 			if (event.pressed || event.released || event.resumed || event.deferred != deferred_mask)
 			{
 				const unsigned down = (input.squeeze[0].down ? 1u : 0u) | (input.squeeze[1].down ? 2u : 0u);
@@ -1058,6 +1146,7 @@ namespace vr::gameplay::weapons::carry
 						if (retention == support_retention::released) ++support_distance_releases; else ++support_policy_releases;
 						support_release_distance = hands::length(hands::sub(wrists[off].position,
 							hands::pose_math::compose(held_pose.gun, held_pose.supports[off]).position)) / body.units_per_meter;
+						journal_cause = "spatial release (hands too far or too close)";
 						const auto result = owned.release(
 						    v.id, 1u << off, location::absent, false, [](const instance&) { return false; });
 						ordinary_released = result.action == outcome::support_released || ordinary_released;
@@ -1221,8 +1310,10 @@ namespace vr::gameplay::weapons::carry
 					            hi::capability::aim},
 					           edge.event,
 					           20,
-					           hands::length(hands::sub(point, wrists[h].position)) /
-					               (body.units_per_meter * geometry.authored->acquire_meters),
+					           geometry.authored->aiming == aim_rule::two_hand && gunstock::settings().enabled
+					               ? 0.f
+					               : hands::length(hands::sub(point, wrists[h].position)) /
+					                     (body.units_per_meter * geometry.authored->acquire_meters),
 					           1,
 					           true,
 					           true});
@@ -1410,10 +1501,11 @@ namespace vr::gameplay::weapons::carry
 		           ? std::span<const instance>{owned.instances()}
 		           : std::span<const instance>{};
 	}
-	bool release_support(identity id) noexcept
+	bool release_support(identity id, const char* why) noexcept
 	{
 		if (!scheduler::is_executing(scheduler::pipeline::server))
 			return false;
+		journal_cause = why;
 		const auto* v = owned.find(id);
 		if (!v || !valid_hand(v->owner.support))
 			return false;

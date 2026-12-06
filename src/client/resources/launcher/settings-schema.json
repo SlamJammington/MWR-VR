@@ -600,6 +600,104 @@
     "calibrationHand": "right"
   },
   {
+    "name": "vr_gunstockMode",
+    "category": "calibration",
+    "group": "settings.gunstock",
+    "label": "settings.gunstockMode",
+    "type": "toggle",
+    "description": "settings.gunstockModeHint"
+  },
+  {
+    "name": "vr_gunstockSupportLatch",
+    "category": "calibration",
+    "group": "settings.gunstock",
+    "label": "settings.gunstockSupportLatch",
+    "type": "toggle",
+    "description": "settings.gunstockSupportLatchHint",
+    "visibleWhen": [
+      "vr_gunstockMode",
+      true
+    ]
+  },
+  {
+    "name": "vr_gunstockPitch",
+    "category": "calibration",
+    "group": "settings.gunstock",
+    "label": "settings.pitch",
+    "type": "number",
+    "unit": "unit.degrees",
+    "visibleWhen": [
+      "vr_gunstockMode",
+      true
+    ],
+    "row": "settings.gunstockOffsets"
+  },
+  {
+    "name": "vr_gunstockYaw",
+    "category": "calibration",
+    "group": "settings.gunstock",
+    "label": "settings.yaw",
+    "type": "number",
+    "unit": "unit.degrees",
+    "visibleWhen": [
+      "vr_gunstockMode",
+      true
+    ],
+    "row": "settings.gunstockOffsets"
+  },
+  {
+    "name": "vr_gunstockRoll",
+    "category": "calibration",
+    "group": "settings.gunstock",
+    "label": "settings.roll",
+    "type": "number",
+    "unit": "unit.degrees",
+    "visibleWhen": [
+      "vr_gunstockMode",
+      true
+    ],
+    "row": "settings.gunstockOffsets"
+  },
+  {
+    "name": "vr_gunstockOffsetRight",
+    "category": "calibration",
+    "group": "settings.gunstock",
+    "label": "settings.rightward",
+    "type": "number",
+    "unit": "unit.meters",
+    "visibleWhen": [
+      "vr_gunstockMode",
+      true
+    ],
+    "row": "settings.gunstockPosition"
+  },
+  {
+    "name": "vr_gunstockOffsetUp",
+    "category": "calibration",
+    "group": "settings.gunstock",
+    "label": "settings.upward",
+    "type": "number",
+    "unit": "unit.meters",
+    "visibleWhen": [
+      "vr_gunstockMode",
+      true
+    ],
+    "row": "settings.gunstockPosition"
+  },
+  {
+    "name": "vr_gunstockOffsetForward",
+    "category": "calibration",
+    "group": "settings.gunstock",
+    "label": "settings.forward",
+    "type": "number",
+    "unit": "unit.meters",
+    "visibleWhen": [
+      "vr_gunstockMode",
+      true
+    ],
+    "row": "settings.gunstockPosition"
+  },
+  {
     "name": "vr_firstPersonScale",
     "category": "calibration",
     "group": "settings.firstPersonSize",

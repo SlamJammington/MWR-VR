@@ -4,6 +4,30 @@
 
 namespace vr::gameplay::weapons::carry
 {
+	// A stock cannot keep the front Grip squeezed. With the latch, the front
+	// hand of a rear-held stocked weapon keeps support after Grip is let go.
+	template <class Stocked>
+	unsigned latched_support_hands(const inventory& owned, bool latch, Stocked&& stocked) noexcept
+	{
+		unsigned result{};
+		if (latch)
+			for (const auto& item : owned.instances())
+				if (item.at == location::held && item.owner.can_fire() && valid_hand(item.owner.support) &&
+				    !item.policy.abdominal && stocked(item))
+					result |= 1u << unsigned(item.owner.support);
+		return result;
+	}
+	// Letting go of the rear hand lets go of its latched front hand as well, so
+	// the weapon can be holstered or dropped without a separate front-hand press.
+	inline unsigned released_with_latch(const inventory& owned, unsigned released, unsigned latched_hands) noexcept
+	{
+		for (const auto& item : owned.instances())
+			if (item.at == location::held && valid_hand(item.owner.rear) && valid_hand(item.owner.support) &&
+			    (released & (1u << unsigned(item.owner.rear))) &&
+			    (latched_hands & (1u << unsigned(item.owner.support))))
+				released |= 1u << unsigned(item.owner.support);
+		return released;
+	}
 	// Same-frame acquisition uses authored local contacts and current tracking,
 	// never a render worker's previous squeeze decision.
 	inline bool support_contact(const profile& p,
@@ -19,6 +43,10 @@ namespace vr::gameplay::weapons::carry
 		const auto separation = hands::length(hands::sub(other, rear)) / units;
 		if (!std::isfinite(separation) || (p.aiming == aim_rule::two_hand && separation < .08f*gun.scale))
 			return false;
+		// Mounted controllers keep one spacing for every weapon; take support
+		// anywhere ahead of the rear hand rather than at the authored foregrip.
+		if (p.aiming == aim_rule::two_hand && gunstock::settings().enabled)
+			return gunstock::reaches(hands::rotate(gun.rotation, {1, 0, 0}), rear, other, units);
 		const auto contact = hands::transform_point(gun, local.position);
 		const auto distance = hands::length(hands::sub(other, contact)) / units;
 		return std::isfinite(distance) && distance <= p.acquire_meters;
