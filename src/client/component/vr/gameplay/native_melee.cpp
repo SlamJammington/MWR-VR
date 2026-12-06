@@ -145,6 +145,7 @@ namespace vr::gameplay::melee::native
 		// Native melee sends a separate contact event before G_Damage. That
 		// event owns weapon-specific impact audio/FX; G_Damage alone never sends it.
 		// Use the physical contact, not the stock forward search/auto-lunge.
+#pragma warning(suppress : 4127) // Deliberately disabled for MWR.
 		if (false && (bladed(kind) || kind==tool::shield)) // MWR: H2 event numbers not rebound.
 		{
 			const auto* ps=reinterpret_cast<const game::playerState_s*>(player->client);
@@ -172,6 +173,7 @@ namespace vr::gameplay::melee::native
 		// Stock EV_MELEE_BLOOD reselects the current firearm and requires a
 		// tag_knife_fx on its flat viewmodel; sending it too duplicates USP hits.
 		// Shield retains its existing native event behavior.
+#pragma warning(suppress : 4127) // Deliberately disabled for MWR.
 		if (false && kind==tool::shield && accepted>0 && player->client && read<void*>(target,0x120))
 		{utils::hook::invoke<void>(0x140515fa0,player,events::blood,0);++shield_blood_events;}
 		return accepted;
